@@ -93,6 +93,11 @@ export function clock(ms: number): string {
   return `${h > 0 ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
 }
 
+/** Milliseconds -> "0:00.2" for a stopwatch. `clock` rounds up, for countdowns. */
+export function stopwatch(ms: number): string {
+  return `${clock(Math.floor(ms / 1000) * 1000)}.${Math.floor((ms % 1000) / 100)}`;
+}
+
 /** Minutes -> "45m", "2h", "1h 30m". */
 export function hoursMinutes(mins: number): string {
   if (mins < 60) return `${mins}m`;
