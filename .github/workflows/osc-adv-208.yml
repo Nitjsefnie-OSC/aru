@@ -1,0 +1,64 @@
+name: Mail pictures
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character commit SHA to try'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+jobs:
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.target_ref }}
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+    - name: The address that an http picture gets in the mail frame
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf 'checked-out SHA: %s\n' "$(git rev-parse HEAD)"
+        mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+        npm init -y >/dev/null && npm install playwright >/dev/null
+        npx playwright install --with-deps webkit chromium firefox >/dev/null
+        cat > frame.mjs <<'SCRIPT'
+        // frame.mjs REPO BROWSER...: which address does an http: picture in the mail frame get, under the app's policy?
+        import { readFileSync } from "node:fs";
+        import { createRequire } from "node:module";
+        import http from "node:http";
+        const [repo, ...browsers] = process.argv.slice(2);
+        const pw = createRequire(process.env.PW + "/x.js")("playwright");
+        const app = JSON.parse(readFileSync(repo + "/src-tauri/tauri.conf.json", "utf8")).app.security.csp;
+        const src = readFileSync(repo + "/src/lib/mailbody.ts", "utf8").match(/export function mailCsp[\s\S]*?\n}/)[0].replace("export ", "").replace("loadRemote: boolean): string", "loadRemote)");
+        const mailCsp = new Function(src + "; return mailCsp")();
+        const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+        const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+        for (const name of browsers) {
+          const b = await pw[name].launch(process.env["EXE_" + name] ? { executablePath: process.env["EXE_" + name] } : {});
+          for (const load of [true, false]) {
+            const mail = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${mailCsp(load)}"></head><body>
+        <img id="a" src="http://pics.example/a.png"><img id="b" src="https://pics.example/b.png"><table><tr><td background="http://pics.example/c.png">x</td></tr></table><p style="background:url(http://pics.example/d.png)">y</p></body></html>`;
+            const server = http.createServer((_, r) => { r.setHeader("content-type", "text/html"); r.setHeader("content-security-policy", app); r.end(`<!doctype html><iframe sandbox="allow-same-origin" srcdoc="${esc(mail)}"></iframe><img id="own" src="http://pics.example/app.png">`); });
+            await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+            const page = await b.newPage();
+            const asked = [];
+            await page.route(/pics\.example/, (r) => { asked.push(r.request().url()); return r.fulfill({ contentType: "image/png", body: png }); });
+            await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: "load" });
+            await page.waitForTimeout(500);
+            const f = page.frames()[1];
+            const shown = await f.evaluate(() => [...document.images].map((i) => i.id + ":" + (i.naturalWidth > 0)).join(" "));
+            console.log(name, "load=" + load, "asked", asked.sort().join(" ") || "nothing", "| shown", shown);
+            await page.close(); server.close();
+          }
+          await b.close();
+        }
+        SCRIPT
+        PW="$PWD" node frame.mjs "$GITHUB_WORKSPACE" webkit chromium firefox
