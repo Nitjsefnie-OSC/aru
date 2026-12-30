@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hasRemoteContent, mailCsp } from "./mailbody";
 
@@ -48,7 +49,12 @@ describe("mail body", () => {
   it("only allows remote images when asked", () => {
     expect(mailCsp(false)).toContain("img-src data: cid:;");
     expect(mailCsp(false)).not.toContain("https:");
-    expect(mailCsp(true)).toContain("img-src data: cid: https: http:;");
+    expect(mailCsp(true)).toContain("img-src data: cid: https:;");
+    // Pictures with an http: address are asked for over https.
+    expect(mailCsp(true)).toMatch(/; upgrade-insecure-requests$/);
+    // The mail frame is bound by the app's own policy too.
+    const { csp, devCsp } = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).app.security;
+    for (const policy of [csp, devCsp]) expect(policy).toContain("img-src 'self' data: https:;");
     expect(mailCsp(true)).toContain("default-src 'none'");
   });
 });

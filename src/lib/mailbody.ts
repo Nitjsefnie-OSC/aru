@@ -100,9 +100,10 @@ export function hasRemoteContent(html: string): boolean {
 }
 
 /** Content-Security-Policy for the email frame. Blocked: only inline styles
- *  and embedded (data:) images. Loaded: remote images and fonts too. Never
- *  scripts, frames, forms or network requests. */
+ *  and embedded (data:) images. Loaded: remote images and fonts too, over https
+ *  even where the email says http:. Never scripts, frames, forms or network
+ *  requests. */
 export function mailCsp(loadRemote: boolean): string {
-  const media = loadRemote ? "data: cid: https: http:" : "data: cid:";
-  return `default-src 'none'; style-src 'unsafe-inline'; img-src ${media}; font-src ${media}; media-src 'none'; form-action 'none'`;
+  const media = loadRemote ? "data: cid: https:" : "data: cid:";
+  return `default-src 'none'; style-src 'unsafe-inline'; img-src ${media}; font-src ${media}; media-src 'none'; form-action 'none'${loadRemote ? "; upgrade-insecure-requests" : ""}`;
 }

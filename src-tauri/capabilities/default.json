@@ -14,7 +14,6 @@
     "core:window:allow-set-focus",
     "dialog:allow-open",
     "notification:default",
-    "opener:allow-open-url",
     "opener:default"
   ]
 }
